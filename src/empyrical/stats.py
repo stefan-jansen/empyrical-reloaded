@@ -975,7 +975,50 @@ def excess_sharpe(returns, factor_returns, out=None):
     return out
 
 
-roll_excess_sharpe = _create_binary_vectorized_roll_function(excess_sharpe)
+_roll_excess_sharpe_aligned = _create_binary_vectorized_roll_function(excess_sharpe)
+
+
+def roll_excess_sharpe(
+    lhs: pd.Series | np.ndarray,
+    rhs: pd.Series | np.ndarray,
+    window: int,
+    out: np.ndarray | None = None,
+    **kwargs,
+) -> pd.Series | np.ndarray:
+    """Compute excess Sharpe over rolling windows of paired returns.
+
+    Parameters
+    ----------
+    lhs, rhs : pd.Series or np.ndarray
+        Noncumulative strategy and benchmark returns, respectively.
+    window : int
+        Number of observed rows per window. If it exceeds the aligned input
+        length, compute one result over all rows. There is no ``min_periods``
+        parameter; fewer than two nonmissing pairs produce NaN.
+    out : np.ndarray, optional
+        Output buffer, returned unchanged by identity when supplied.
+    **kwargs
+        Forwarded to :func:`excess_sharpe`.
+
+    Returns
+    -------
+    pd.Series or np.ndarray
+        Mean active return divided by its sample standard deviation, without
+        annualization. Without an output buffer, a Series lhs gives a Series
+        indexed by each window's final row; otherwise return an ndarray.
+
+    Notes
+    -----
+    Two Series are aligned on the union of their labels before forming windows,
+    using the same pandas concatenation order as :func:`roll_alpha_beta`.
+    Unmatched or missing observations occupy rows but are excluded from the
+    active-return calculation. Identical duplicate indexes retain their paired
+    observations; incompatible duplicate indexes follow pandas alignment errors.
+    Ndarray inputs and mixed Series/ndarray inputs retain positional pairing.
+    """
+    if isinstance(lhs, pd.Series) and isinstance(rhs, pd.Series):
+        lhs, rhs = _aligned_series(lhs, rhs)
+    return _roll_excess_sharpe_aligned(lhs, rhs, window, out=out, **kwargs)
 
 
 def alpha_beta(
