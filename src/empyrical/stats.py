@@ -35,9 +35,11 @@ from .periods import (
 )
 from .utils import (
     _adjust_returns,
+    _align_filter_inputs,
     _aligned_series,
     _create_binary_vectorized_roll_function,
     _create_unary_vectorized_roll_function,
+    _paired_mask,
     down,
     nanmax,
     nanmean,
@@ -1645,36 +1647,51 @@ def tail_ratio(returns):
     return np.abs(np.percentile(returns, 95)) / np.abs(np.percentile(returns, 5))
 
 
-def capture(returns, factor_returns, period=DAILY):
+def capture(
+    returns: pd.Series | pd.DataFrame | np.ndarray,
+    factor_returns: pd.Series | pd.DataFrame | np.ndarray,
+    period: str = DAILY,
+) -> float | np.floating | pd.Series | np.ndarray:
     """Compute capture ratio.
 
     Parameters
     ----------
-    returns : pd.Series or np.ndarray
+    returns : pd.Series, pd.DataFrame or np.ndarray
         Returns of the strategy, noncumulative.
         - See full explanation in :func:`~empyrical.stats.cum_returns`.
-    factor_returns : pd.Series or np.ndarray
-        Noncumulative returns of the factor to which beta is
-        computed. Usually a benchmark such as the market.
-        - This is in the same style as returns.
+    factor_returns : pd.Series, pd.DataFrame or np.ndarray
+        Noncumulative returns of the benchmark.
     period : str, optional
-        Defines the periodicity of the 'returns' data for purposes of
-        annualizing. Value ignored if `annualization` parameter is specified.
-        Defaults are::
-
-            'monthly':12
-            'weekly': 52
-            'daily': 252
+        Periodicity used for annualization. Defaults to daily.
 
     Returns
     -------
-    capture_ratio : float
+    capture_ratio : float, pd.Series or np.ndarray
 
-    Note
-    ----
-    See http://www.investopedia.com/terms/u/up-market-capture-ratio.asp for
-    details.
+    Notes
+    -----
+    Two Series are aligned by index. For equal-length one-dimensional inputs
+    after alignment, rows missing either return are excluded from both
+    annualization horizons. Array and mixed inputs pair by position. No
+    present pairs yield NaN. Multicolumn inputs and unequal-length positional
+    inputs retain independent annualization of each stream.
     """
+    if np.ndim(returns) == np.ndim(factor_returns) == 1:
+        if (
+            isinstance(returns, pd.Series)
+            and isinstance(factor_returns, pd.Series)
+            and not returns.index.equals(factor_returns.index)
+        ):
+            returns, factor_returns = _align_filter_inputs(returns, factor_returns)
+        if len(returns) == len(factor_returns):
+            paired = np.asarray(_paired_mask(returns, factor_returns))
+            if not paired.all():
+                returns = returns[paired]
+                factor_returns = factor_returns[paired]
+    return _capture_ratio(returns, factor_returns, period)
+
+
+def _capture_ratio(returns, factor_returns, period=DAILY):
     return annual_return(returns, period=period) / annual_return(
         factor_returns, period=period
     )
@@ -2046,7 +2063,7 @@ def up_capture(returns, factor_returns, **kwargs):
     See http://www.investopedia.com/terms/u/up-market-capture-ratio.asp for
     more information.
     """
-    return up(returns, factor_returns, function=capture, **kwargs)
+    return up(returns, factor_returns, function=_capture_ratio, **kwargs)
 
 
 def down_capture(returns, factor_returns, **kwargs):
@@ -2080,7 +2097,7 @@ def down_capture(returns, factor_returns, **kwargs):
     See http://www.investopedia.com/terms/d/down-market-capture-ratio.asp for
     more information.
     """
-    return down(returns, factor_returns, function=capture, **kwargs)
+    return down(returns, factor_returns, function=_capture_ratio, **kwargs)
 
 
 def up_down_capture(returns, factor_returns, **kwargs):

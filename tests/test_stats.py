@@ -1264,7 +1264,7 @@ class TestStats(BaseTestClass):
             ("empty_returns", "empty_returns", np.nan),
             ("one_return", "one_return", 1.0),
             ("mixed_returns", "mixed_returns", 1.0),
-            ("all_negative_returns", "mixed_returns", -0.52257643222960259),
+            ("all_negative_returns", "mixed_returns", -0.4291303716315987),
         ],
         indirect=["returns", "factor_returns"],
     )
