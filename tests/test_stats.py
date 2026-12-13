@@ -1198,26 +1198,39 @@ class TestStats(BaseTestClass):
             DECIMAL_PLACES,
         )
 
-    # regression tests for gpd_risk_estimates
     @pytest.mark.parametrize(
-        "returns, expected",
+        "returns",
         [
-            ("one_return", "[0, 0, 0, 0, 0]"),
-            ("empty_returns", "[0, 0, 0, 0, 0]"),
-            ("simple_benchmark", "[0, 0, 0, 0, 0]"),
-            ("positive_returns", "[0, 0, 0, 0, 0]"),
-            ("negative_returns", "negative_returns_expected_gpd_risk_result"),
-            ("mixed_returns", "mixed_returns_expected_gpd_risk_result"),
-            ("flat_line_1", "[0, 0, 0, 0]"),
-            ("weekly_returns", "mixed_returns_expected_gpd_risk_result"),
-            ("monthly_returns", "mixed_returns_expected_gpd_risk_result"),
+            "one_return",
+            "empty_returns",
+            "simple_benchmark",
+            "positive_returns",
+            "flat_line_1",
         ],
-        indirect=["returns", "expected"],
+        indirect=True,
     )
-    def test_gpd_risk_estimates(self, returns, expected):
+    def test_gpd_risk_estimates_returns_five_zeros_without_a_tail(self, returns):
         result = self.empyrical.gpd_risk_estimates_aligned(returns)
-        for result_item, expected_item in zip(result, expected):
-            np.testing.assert_almost_equal(result_item, expected_item, DECIMAL_PLACES)
+        np.testing.assert_array_equal(result, np.zeros(5))
+
+    @pytest.mark.parametrize(
+        "returns, excess_count, excess_mean, finite_count",
+        [
+            ("negative_returns", 5, 0.022, 9),
+            ("mixed_returns", 1, 0.05, 8),
+            ("weekly_returns", 1, 0.05, 9),
+            ("monthly_returns", 1, 0.05, 9),
+        ],
+        indirect=["returns"],
+    )
+    def test_gpd_risk_estimates_uses_exponential_limit_for_these_tails(
+        self, returns, excess_count, excess_mean, finite_count
+    ):
+        # At the nonnegative shape boundary the MLE scale is the mean excess.
+        var = 0.05 - excess_mean * np.log(0.01 * finite_count / excess_count)
+        expected = [0.05, excess_mean, 0, var, var + excess_mean]
+        result = self.empyrical.gpd_risk_estimates_aligned(returns)
+        np.testing.assert_allclose(result, expected, atol=1e-10)
 
     @pytest.mark.parametrize(
         "returns, window, expected",
