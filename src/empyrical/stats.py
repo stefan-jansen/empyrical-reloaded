@@ -15,7 +15,6 @@
 
 import math
 from collections import OrderedDict
-from math import pow
 from sys import float_info
 import warnings
 
@@ -1820,7 +1819,8 @@ def gpd_risk_estimates(returns, var_p=0.01):
         Daily returns of the strategy, noncumulative.
         - See full explanation in :func:`~empyrical.stats.cum_returns`.
     var_p : float
-        The percentile to use for estimating the VaR and ES
+        Upper-tail loss probability over all finite returns, including zero
+        and positive returns.
 
     Returns
     -------
@@ -1828,117 +1828,48 @@ def gpd_risk_estimates(returns, var_p=0.01):
         Values in order: threshold, scale_param, shape_param, var_estimate,
         es_estimate.
 
-        * threshold - the threshold use to cut off exception tail losses
-        * scale_param - a parameter (often denoted by sigma, capturing the
-          scale, related to variance)
-        * shape_param - a parameter (often denoted by xi, capturing the shape
-          or type of the distribution)
-        * var_estimate - an estimate for the VaR for the given percentile
-        * es_estimate - an estimate for the ES for the given percentile.
+        * threshold - cutoff for selecting losses strictly above it
+        * scale_param - scale of the fitted excesses above the threshold
+        * shape_param - nonnegative shape of the fitted distribution
+        * var_estimate - estimated loss at the requested tail probability
+        * es_estimate - estimated mean loss in that tail.
           Positive infinity when the fitted shape is at least one, because
           the fitted tail has no finite mean.
 
-    Note
-    ----
+    Notes
+    -----
+    Uses a threshold of 0.2 initially and halves it until a fitted tail covers
+    the requested probability. Returns five zeros when no estimate is available.
+
     `An Application of Extreme Value Theory for Measuring Risk
     <https://link.springer.com/article/10.1007/s10614-006-9025-7>`_
     describes how to use the Generalized Pareto Distribution to estimate
     VaR and ES.
     """
-    if len(returns) < 3:
-        result = np.zeros(5)
-        if isinstance(returns, pd.Series):
-            result = pd.Series(result)
-        return result
-    # var_p is a scalar tail probability, not a second return series.
     return gpd_risk_estimates_aligned(returns, var_p)
 
 
 def gpd_risk_estimates_aligned(returns, var_p=0.01):
-    """Estimate VaR and ES using the Generalized Pareto Distribution (GPD)
-
-    Parameters
-    ----------
-    returns : pd.Series or np.ndarray
-        Daily returns of the strategy, noncumulative.
-        - See full explanation in :func:`~empyrical.stats.cum_returns`.
-    var_p : float
-        The percentile to use for estimating the VaR and ES
-
-    Returns
-    -------
-    estimates : numpy.ndarray or pandas.Series
-        Values in order: threshold, scale_param, shape_param, var_estimate,
-        es_estimate.
-
-        * threshold - the threshold use to cut off exception tail losses
-        * scale_param - a parameter (often denoted by sigma, capturing the
-          scale, related to variance)
-        * shape_param - a parameter (often denoted by xi, capturing the shape
-          or type of the distribution)
-        * var_estimate - an estimate for the VaR for the given percentile
-        * es_estimate - an estimate for the ES for the given percentile.
-          Positive infinity when the fitted shape is at least one, because
-          the fitted tail has no finite mean.
-
-    Note
-    ----
-    `An Application of Extreme Value Theory for Measuring Risk
-    <https://link.springer.com/article/10.1007/s10614-006-9025-7>`_
-    describes how to use the Generalized Pareto Distribution to estimate
-    VaR and ES.
-    """
+    """Estimate VaR and ES as in :func:`gpd_risk_estimates`."""
     result = np.zeros(5)
-    if not len(returns) < 3:
-
-        DEFAULT_THRESHOLD = 0.2
-        MINIMUM_THRESHOLD = 0.000000001
-
-        try:
-            returns_array = pd.Series(returns).to_numpy()
-        except AttributeError:
-            # while zipline requires support for pandas < 0.25
-            returns_array = pd.Series(returns).as_matrix()
-
-        flipped_returns = -1 * returns_array
-        losses = flipped_returns[flipped_returns > 0]
-        threshold = DEFAULT_THRESHOLD
-        finished = False
-        scale_param = 0
-        shape_param = 0
-        while not finished and threshold > MINIMUM_THRESHOLD:
-            losses_beyond_threshold = losses[losses >= threshold]
-            param_result = gpd_loglikelihood_minimizer_aligned(losses_beyond_threshold)
-            if param_result[0] is not False and param_result[1] is not False:
-                scale_param = param_result[0]
-                shape_param = param_result[1]
-                var_estimate = gpd_var_calculator(
-                    threshold,
-                    scale_param,
-                    shape_param,
-                    var_p,
-                    len(losses),
-                    len(losses_beyond_threshold),
-                )
-                # non-negative shape parameter is required for fat tails
-                # non-negative VaR estimate is required for loss of some kind
-                if shape_param > 0 and var_estimate > 0:
-                    finished = True
-            if not finished:
-                threshold = threshold / 2
-        if finished:
-            es_estimate = gpd_es_calculator(
-                var_estimate, threshold, scale_param, shape_param
-            )
-            result = np.array(
-                [
-                    threshold,
-                    scale_param,
-                    shape_param,
-                    var_estimate,
-                    es_estimate,
-                ]
-            )
+    returns_array = pd.Series(returns).to_numpy(dtype=float, na_value=np.nan)
+    finite = returns_array[np.isfinite(returns_array)]
+    total_n = len(finite)
+    losses = -finite[finite < 0]
+    if total_n >= 3 and 0 < var_p <= len(losses) / total_n:
+        threshold = 0.2
+        while threshold > 1e-9:
+            excesses = losses[losses > threshold] - threshold
+            if var_p <= len(excesses) / total_n:
+                scale, shape = gpd_loglikelihood_minimizer_aligned(excesses)
+                if scale > 0 and shape >= 0 and np.isfinite([scale, shape]).all():
+                    var = gpd_var_calculator(
+                        threshold, scale, shape, var_p, total_n, len(excesses)
+                    )
+                    es = gpd_es_calculator(var, threshold, scale, shape)
+                    result = np.array([threshold, scale, shape, var, es])
+                    break
+            threshold /= 2
     if isinstance(returns, pd.Series):
         result = pd.Series(result)
     return result
@@ -1957,13 +1888,14 @@ def gpd_es_calculator(var_estimate, threshold, scale_param, shape_param):
 def gpd_var_calculator(
     threshold, scale_param, shape_param, probability, total_n, exceedance_n
 ):
-    result = 0
-    if exceedance_n > 0 and shape_param > 0:
-        # this formula is from Gilli and Kellezi pg. 12
-        param_ratio = scale_param / shape_param
-        prob_ratio = (total_n / exceedance_n) * probability
-        result = threshold + (param_ratio * (pow(prob_ratio, -shape_param) - 1))
-    return result
+    """Compute the fitted tail quantile, with the exponential limit at shape zero."""
+    if exceedance_n <= 0 or shape_param < 0:
+        return 0
+    log_probability = math.log(probability / (exceedance_n / total_n))
+    if shape_param == 0:
+        return threshold - scale_param * log_probability
+    excess = math.expm1(-shape_param * log_probability) / shape_param
+    return threshold + scale_param * excess
 
 
 def gpd_loglikelihood_minimizer_aligned(price_data):
@@ -1978,10 +1910,14 @@ def gpd_loglikelihood_minimizer_aligned(price_data):
             method="Nelder-Mead",
         )
         if optimization_results.success:
-            resulting_params = optimization_results.x
-            if len(resulting_params) == 2:
-                result[0] = resulting_params[0]
-                result[1] = resulting_params[1]
+            result = optimization_results.x.tolist()
+            exponential_scale = price_data.mean()
+            if (
+                exponential_scale > 0
+                and -gpd_loglikelihood_scale_only(exponential_scale, price_data)
+                <= optimization_results.fun
+            ):
+                result = [exponential_scale, 0.0]
     return result
 
 
@@ -2013,7 +1949,7 @@ def gpd_loglikelihood_scale_and_shape(scale, shape, price_data):
         param_factor = shape / scale
         if shape != 0 and param_factor >= 0 and scale >= 0:
             result = (-n * np.log(scale)) - (
-                ((1 / shape) + 1) * (np.log((shape / scale * price_data) + 1)).sum()
+                ((1 / shape) + 1) * np.log1p(shape / scale * price_data).sum()
             )
     return result
 
@@ -2027,7 +1963,7 @@ def gpd_loglikelihood_scale_only(scale, price_data):
     n = len(price_data)
     data_sum = price_data.sum()
     result = -1 * float_info.max
-    if scale >= 0:
+    if scale > 0:
         result = (-n * np.log(scale)) - (data_sum / scale)
     return result
 
