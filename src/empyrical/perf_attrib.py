@@ -103,7 +103,10 @@ def perf_attrib(returns, positions, factor_returns, factor_loadings):
 
     factor_loadings.index = factor_loadings.index.set_names(["dt", "ticker"])
 
-    positions = positions.copy()
+    position_dates = positions.index.get_level_values(0)
+    positions = positions.loc[
+        (position_dates >= start) & (position_dates <= end)
+    ].copy()
     positions.index = positions.index.set_names(["dt", "ticker"])
 
     risk_exposures_portfolio = compute_exposures(positions, factor_loadings)
