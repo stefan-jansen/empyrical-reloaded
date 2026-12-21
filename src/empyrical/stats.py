@@ -734,6 +734,27 @@ def sharpe_ratio(returns, risk_free=0, period=DAILY, annualization=None, out=Non
 roll_sharpe_ratio = _create_unary_vectorized_roll_function(sharpe_ratio)
 
 
+def _adjust_required_returns(returns, required_return):
+    adjusted = _adjust_returns(returns, required_return)
+    if isinstance(returns, pd.DataFrame) and isinstance(required_return, pd.Series):
+        columns = returns.columns
+        thresholds = required_return.index
+        # Pandas may reorder columns during subtraction. Preserve the input
+        # order when each strategy has exactly one matching threshold.
+        if (
+            not adjusted.columns.equals(columns)
+            and columns.is_unique
+            and thresholds.is_unique
+            and adjusted.columns.is_unique
+            and len(columns) == len(thresholds) == len(adjusted.columns)
+            and columns.nlevels == thresholds.nlevels == adjusted.columns.nlevels
+            and columns.isin(thresholds).all()
+            and columns.isin(adjusted.columns).all()
+        ):
+            adjusted = adjusted.reindex(columns=columns)
+    return np.asanyarray(adjusted)
+
+
 def sortino_ratio(
     returns,
     required_return=0,
@@ -798,7 +819,7 @@ def sortino_ratio(
             out = out.item()
         return out
 
-    adj_returns = np.asanyarray(_adjust_returns(returns, required_return))
+    adj_returns = _adjust_required_returns(returns, required_return)
 
     ann_factor = annualization_factor(period, annualization)
 
@@ -891,7 +912,7 @@ def downside_risk(
     # ordered index silently pairs the wrong days. Sortino's numerator
     # already aligns; the denominator has to use the same days.
     downside_diff = np.clip(
-        np.asanyarray(_adjust_returns(returns, required_return)),
+        _adjust_required_returns(returns, required_return),
         -np.inf,
         0,
     )
