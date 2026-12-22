@@ -16,17 +16,21 @@
 
 Common financial return and risk metrics in Python.
 
-## Maintenance and new projects
+## Development continues in ML4T Diagnostic
 
-We continue to maintain Empyrical Reloaded for bug, security, and compatibility fixes.
-Our new feature development focuses on [ML4T Diagnostic](https://github.com/ml4t/diagnostic),
-part of the [ML4T libraries](https://www.ml4trading.io/).
-For new projects, start with Diagnostic's maintained
-[Empyrical migration guide](https://github.com/ml4t/diagnostic/blob/main/docs/user-guide/empyrical-migration.md)
-and [published documentation](https://www.ml4trading.io/docs/diagnostic/).
+Empyrical Reloaded stays available and is maintained for bug, security and compatibility fixes.
+New feature work happens in [ML4T Diagnostic](https://github.com/ml4t/diagnostic), which covers
+return and risk metrics alongside signal diagnostics and backtest evaluation.
+
+- [Empyrical migration guide](https://github.com/ml4t/diagnostic/blob/main/docs/user-guide/empyrical-migration.md)
+- [Diagnostic documentation](https://www.ml4trading.io/docs/diagnostic/)
+- [The six ML4T libraries](https://www.ml4trading.io/libraries/): data, feature engineering, models, backtesting, diagnostics and live trading
+
 Check each recipe's package and release requirements before using APIs documented in source.
-Keep annualization, periodic versus annual rates, missing-value policies and return/loss signs
-explicit; similarly named metrics need not have equivalent behavior.
+Keep annualization, periodic versus annual rates, missing-value policies and return and loss
+signs explicit; similarly named metrics need not have equivalent behavior.
+
+## Earlier migration material
 
 The [historical ten-metric comparison](https://github.com/ml4t/diagnostic/blob/942f367f2f6aff269804d2600ba34814c661bf61/docs/user-guide/empyrical-migration.md),
 [frozen source migration recipe](https://github.com/stefan-jansen/empyrical-reloaded/blob/130cadc471925d3e1160157ca5d5b33cb02ebbc4/docs/source/migration.rst)
