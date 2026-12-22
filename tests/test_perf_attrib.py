@@ -93,6 +93,85 @@ class TestPerfAttrib:
         pd.testing.assert_frame_equal(exposures, expected_exposures)
         pd.testing.assert_frame_equal(attribution, expected_attribution)
 
+    @pytest.mark.parametrize(
+        "factor_order",
+        [(0, 1, 2, 3, 4), (4, 3, 2, 1, 0), (2, 1, 4, 3, 0)],
+        ids=["chronological", "reversed", "shuffled"],
+    )
+    def test_perf_attrib_factor_return_date_order(self, factor_order):
+        """Factor row order must preserve the daily attribution and report bounds."""
+        dates = pd.date_range("2025-01-06", periods=5, tz="UTC", name="dt")
+        report_dates = dates[1:4]
+        index = pd.MultiIndex.from_product(
+            [report_dates, ["A"]], names=["dt", "ticker"]
+        )
+        positions = pd.Series([1.0, 1.0, 1.0], index=index)
+        factor_loadings = pd.DataFrame({"market": [0.5, 1.0, 1.5]}, index=index)
+        returns = pd.Series([0.03, -0.01, 0.01], index=report_dates)
+        factor_returns = pd.DataFrame(
+            {"market": [0.5, 0.04, -0.02, 0.01, -0.6]}, index=dates
+        ).iloc[list(factor_order)]
+        original_factor_returns = factor_returns.copy()
+
+        exposures, attribution = perf_attrib(
+            returns, positions, factor_returns, factor_loadings
+        )
+
+        # Unit holdings give the listed exposures. Their mean is 1.0, so tilt
+        # equals each day's factor return and timing is common minus tilt.
+        expected_exposures = pd.DataFrame(
+            {"market": [0.5, 1.0, 1.5]}, index=report_dates
+        )
+        expected_attribution = pd.DataFrame(
+            {
+                "market": [0.02, -0.02, 0.015],
+                "total_returns": [0.03, -0.01, 0.01],
+                "common_returns": [0.02, -0.02, 0.015],
+                "specific_returns": [0.01, 0.01, -0.005],
+                "tilt_returns": [0.04, -0.02, 0.01],
+                "timing_returns": [-0.02, 0.0, 0.005],
+            },
+            index=report_dates,
+        )
+        pd.testing.assert_frame_equal(exposures, expected_exposures)
+        pd.testing.assert_frame_equal(attribution, expected_attribution)
+        pd.testing.assert_frame_equal(factor_returns, original_factor_returns)
+
+    def test_perf_attrib_factor_dates_with_sparse_portfolio_returns(self):
+        """Keep an in-range factor-only date and the native output index metadata."""
+        dates = pd.date_range("2025-01-06", periods=5, name="dt")
+        report_dates = pd.DatetimeIndex(dates[[1, 3]].tolist(), name="dt")
+        index = pd.MultiIndex.from_product(
+            [report_dates, ["A"]], names=["dt", "ticker"]
+        )
+        returns = pd.Series([0.03, -0.01], index=report_dates)
+        positions = pd.Series([1.0, 1.0], index=index)
+        factor_loadings = pd.DataFrame({"market": [0.5, 1.0]}, index=index)
+        factor_returns = pd.DataFrame(
+            {"market": [0.9, 0.04, 0.06, -0.02, -0.9]}, index=dates
+        ).iloc[[2, 1, 4, 3, 0]]
+
+        exposures, attribution = perf_attrib(
+            returns, positions, factor_returns, factor_loadings
+        )
+
+        # The intervening factor observation has no exposure or portfolio return.
+        # Mean market exposure is 0.75, so the middle day's tilt is 0.045.
+        expected_exposures = pd.DataFrame({"market": [0.5, 1.0]}, index=report_dates)
+        expected_attribution = pd.DataFrame(
+            {
+                "market": [0.02, np.nan, -0.02],
+                "total_returns": [0.03, np.nan, -0.01],
+                "common_returns": [0.02, 0.0, -0.02],
+                "specific_returns": [0.01, np.nan, 0.01],
+                "tilt_returns": [0.03, 0.045, -0.015],
+                "timing_returns": [-0.01, -0.045, -0.005],
+            },
+            index=pd.DatetimeIndex(dates[1:4].tolist(), name="dt"),
+        )
+        pd.testing.assert_frame_equal(exposures, expected_exposures)
+        pd.testing.assert_frame_equal(attribution, expected_attribution)
+
     def test_perf_attrib_simple(self):
         start_date = "2017-01-01"
         periods = 2
