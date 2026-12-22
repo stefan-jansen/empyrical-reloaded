@@ -426,7 +426,7 @@ def annual_return(returns, period=DAILY, annualization=None):
     return ending_value ** (1 / num_years) - 1
 
 
-def cagr(returns, period=DAILY, annualization=None):
+def cagr(returns, period=DAILY, annualization=None, out=None):
     """
     Compute compound annual growth rate, as in
     :func:`~empyrical.stats.annual_return`.
@@ -452,6 +452,8 @@ def cagr(returns, period=DAILY, annualization=None):
         returns into annual returns. Value should be the annual frequency of
         `returns`.
         - See full explanation in :func:`~empyrical.stats.annual_return`.
+    out : np.ndarray, optional
+        Output buffer for the calculated growth rates.
 
     Returns
     -------
@@ -459,7 +461,11 @@ def cagr(returns, period=DAILY, annualization=None):
         The CAGR value.
 
     """
-    return annual_return(returns, period, annualization)
+    result = annual_return(returns, period, annualization)
+    if out is None:
+        return result
+    out[...] = result
+    return out
 
 
 roll_cagr = _create_unary_vectorized_roll_function(cagr)
