@@ -108,7 +108,7 @@ texinfo_documents = [
 linkcheck_anchors_ignore_for_url = [
     r"^https://github.com/[^/]+/[^/]+/blob/[0-9a-f]{40}/"
 ]
-linkcheck_workers = 2
+linkcheck_workers = 1
 linkcheck_timeout = 20
-linkcheck_rate_limit_timeout = 30
+linkcheck_rate_limit_timeout = 120
 linkcheck_report_timeouts_as_broken = True
