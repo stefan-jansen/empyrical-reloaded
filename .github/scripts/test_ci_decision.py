@@ -66,3 +66,12 @@ class DecisionTests(unittest.TestCase):
             with self.subTest(outcomes=outcomes):
                 self.assertNotEqual(self.run_decision(outcomes).returncode, 0)
         self.assertNotEqual(self.run_decision(valid, docs="").returncode, 0)
+
+    def test_platform_risk_requires_success_on_both_os_lanes(self):
+        outcomes = dict.fromkeys(JOBS, "success")
+        for job in ("platform-tests", "linux-tests"):
+            with self.subTest(job=job):
+                result = self.run_decision(
+                    {**outcomes, job: "skipped"}, docs="false", platform="true"
+                )
+                self.assertNotEqual(result.returncode, 0)

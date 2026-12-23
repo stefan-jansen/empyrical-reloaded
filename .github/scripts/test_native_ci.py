@@ -26,24 +26,33 @@ class NativeSelectionTests(unittest.TestCase):
         self.assertEqual(platform_risk(["README.md"], True), False)
 
     def test_changed_rendered_pages_select_actual_linkcheck_pages(self):
-        pages = {"index", "contributing", "migration", "stats"}
+        pages = {
+            "docs/source/index.rst",
+            "docs/source/contributing.rst",
+            "docs/source/migration.rst",
+            "docs/source/stats.rst",
+        }
         self.assertEqual(
             linkcheck_selection(["README.md", "docs/source/migration.rst"], pages),
-            (True, "^contributing$,^stats$"),
+            (True, ["docs/source/index.rst", "docs/source/migration.rst"]),
         )
         self.assertEqual(
-            linkcheck_selection(["src/empyrical/stats.py"], pages), (False, "")
+            linkcheck_selection(["src/empyrical/stats.py"], pages), (False, [])
         )
-        self.assertEqual(linkcheck_selection(None, pages), (True, ""))
+        self.assertEqual(linkcheck_selection(None, pages), (True, []))
 
-    def test_unmapped_prose_checks_all_pages(self):
+    def test_unmapped_prose_selects_standalone_page(self):
         self.assertEqual(
-            linkcheck_selection([".github/ISSUE_TEMPLATE.md"], {"index"}), (True, "")
+            linkcheck_selection(
+                ["SECURITY.md"], {"docs/source/index.rst"}, ["SECURITY.md"]
+            ),
+            (True, ["docs/source/ci-linkcheck-0.rst"]),
         )
 
     def test_docs_configuration_uses_strict_html_without_unrelated_link_crawl(self):
         self.assertEqual(
-            linkcheck_selection(["docs/source/conf.py"], {"index"}), (False, "")
+            linkcheck_selection(["docs/source/conf.py"], {"docs/source/index.rst"}),
+            (False, []),
         )
 
 

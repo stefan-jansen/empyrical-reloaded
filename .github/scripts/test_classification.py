@@ -24,6 +24,7 @@ class ClassificationTests(unittest.TestCase):
         self.write("README.md", "# Existing documentation\n")
         self.write("src/empyrical/stats.py", "value = 1\n")
         self.write("src/empyrical/utils.py", "value = 1\n")
+        self.write("docs/source/index.rst", "Title\n=====\n")
         self.git("add", ".")
         self.git("commit", "-qm", "base")
         self.base = self.git("rev-parse", "HEAD")
@@ -41,9 +42,7 @@ class ClassificationTests(unittest.TestCase):
 
     def classify(self):
         # Keep the checked-out policy script outside the fixture's actual diff.
-        self.git("add", "-A", "--", "README.md", "src")
-        if (self.root / "docs").exists():
-            self.git("add", "docs")
+        self.git("add", "-A", "--", ".", ":(exclude).ecosystem")
         self.git("commit", "-qm", "change")
         head = self.git("rev-parse", "HEAD")
         event = self.root / "event.json"
@@ -92,8 +91,26 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(outputs["platform_risk"], "false")
 
     def test_rename_platform_code_into_docs_remains_code(self):
-        (self.root / "docs").mkdir()
+        (self.root / "docs").mkdir(exist_ok=True)
         self.git("mv", "src/empyrical/utils.py", "docs/guide.md")
         outputs = self.classify()
         self.assertEqual(outputs["docs_only"], "false")
         self.assertEqual(outputs["platform_risk"], "true")
+
+    def test_standalone_security_prose_is_selected_and_included(self):
+        self.write("SECURITY.md", "# Security\n\n[Report](https://example.com)\n")
+        (self.root / "docs/source").mkdir(parents=True, exist_ok=True)
+        outputs = self.classify()
+        self.assertEqual(outputs["docs_only"], "true")
+        self.assertEqual(outputs["linkcheck"], "true")
+        self.assertEqual(json.loads(outputs["standalone_prose"]), ["SECURITY.md"])
+        subprocess.run(
+            ["python3", str(NATIVE), "prepare-docs"],
+            cwd=self.root,
+            env={**os.environ, "STANDALONE_PROSE": outputs["standalone_prose"]},
+            check=True,
+        )
+        self.assertIn(
+            ".. mdinclude:: ../../SECURITY.md",
+            (self.root / "docs/source/ci-linkcheck-0.rst").read_text(),
+        )
