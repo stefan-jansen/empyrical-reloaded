@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from empyrical.stats import roll_cagr
 
@@ -27,3 +28,14 @@ def test_roll_cagr_writes_to_output_buffer():
     result = roll_cagr(returns, 2, annualization=2, out=out)
     assert result is out
     np.testing.assert_allclose(out, [-0.01, 0.08])
+
+
+@pytest.mark.parametrize("as_frame", [False, True])
+def test_roll_cagr_rejects_multistrategy_input(as_frame):
+    # The unary rolling wrapper transposes all axes of a 2-D input, so it
+    # cannot safely calculate a separate return series for each strategy.
+    returns = np.array([[0.1, 0.01], [-0.1, 0.02], [0.2, 0.03]])
+    if as_frame:
+        returns = pd.DataFrame(returns, columns=["a", "b"])
+    with pytest.raises(ValueError, match="one-dimensional"):
+        roll_cagr(returns, 2, annualization=2)

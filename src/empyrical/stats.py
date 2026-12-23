@@ -468,7 +468,36 @@ def cagr(returns, period=DAILY, annualization=None, out=None):
     return out
 
 
-roll_cagr = _create_unary_vectorized_roll_function(cagr)
+_roll_cagr = _create_unary_vectorized_roll_function(cagr)
+
+
+def roll_cagr(
+    arr: ArrayLike, window: int, out: np.ndarray | None = None, **kwargs
+) -> np.ndarray | pd.Series:
+    """Compute CAGR over rolling windows of one return series.
+
+    For multiple strategies, apply this function separately to each column.
+
+    Parameters
+    ----------
+    arr : pd.Series or np.ndarray
+        Periodic returns of one strategy, noncumulative.
+    window : int
+        Number of periods per rolling window.
+    out : np.ndarray, optional
+        Output buffer for the calculated growth rates.
+    **kwargs
+        Forwarded to :func:`cagr`, including period and annualization.
+
+    Returns
+    -------
+    np.ndarray or pd.Series
+        One CAGR per window, labeled by window-end dates for a Series input
+        when no output buffer is supplied.
+    """
+    if len(arr) and np.ndim(arr) != 1:
+        raise ValueError("roll_cagr requires one-dimensional returns")
+    return _roll_cagr(arr, window, out=out, **kwargs)
 
 
 def annual_volatility(returns, period=DAILY, alpha=2.0, annualization=None, out=None):
