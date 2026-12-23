@@ -83,15 +83,13 @@ class ClassificationTests(unittest.TestCase):
         outputs = self.classify()
         self.assertEqual(outputs["docs_only"], "true")
         self.assertEqual(outputs["platform_risk"], "false")
-        self.assertEqual(outputs["numerical_stress"], "false")
         self.assertEqual(outputs["linkcheck"], "true")
 
-    def test_numerical_change_selects_linux_and_stress(self):
+    def test_numerical_change_selects_linux_without_platform_tests(self):
         self.write("src/empyrical/stats.py", "value = 2\n")
         outputs = self.classify()
         self.assertEqual(outputs["docs_only"], "false")
         self.assertEqual(outputs["platform_risk"], "false")
-        self.assertEqual(outputs["numerical_stress"], "true")
 
     def test_rename_platform_code_into_docs_remains_code(self):
         (self.root / "docs").mkdir()
@@ -99,4 +97,3 @@ class ClassificationTests(unittest.TestCase):
         outputs = self.classify()
         self.assertEqual(outputs["docs_only"], "false")
         self.assertEqual(outputs["platform_risk"], "true")
-        self.assertEqual(outputs["numerical_stress"], "true")

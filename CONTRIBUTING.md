@@ -32,7 +32,7 @@ workflow in `.github/workflows/ci_tests.yml` classifies the actual diff and requ
 a single CI decision. Prose-only changes build the Sphinx documentation and validate
 links on the changed rendered pages. Code changes test the oldest and newest
 supported Python versions on Linux, check flake8 and Black 24.4.2, build and audit
-the package, and run relevant numerical and platform-specific checks.
+the package, and run relevant platform-specific checks.
 
 `.github/workflows/unit_tests.yml` runs the full declared Python and dependency
 matrix on Linux weekly, plus the newest Python on Windows and macOS.

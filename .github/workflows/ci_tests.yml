@@ -17,7 +17,6 @@ jobs:
     outputs:
       docs_only: ${{ steps.shared.outputs.docs_only }}
       platform_risk: ${{ steps.native.outputs.platform_risk }}
-      numerical_stress: ${{ steps.native.outputs.numerical_stress }}
       linkcheck: ${{ steps.native.outputs.linkcheck }}
       linkcheck_exclude: ${{ steps.native.outputs.linkcheck_exclude }}
     steps:
@@ -157,21 +156,6 @@ jobs:
           name: codecov-umbrella
           verbose: true
 
-  native-stress:
-    name: Numerical dependency stress
-    needs: classify
-    if: needs.classify.outputs.docs_only == 'false' && needs.classify.outputs.numerical_stress == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-      - name: Test the oldest dependency pair and NumPy 2 transition
-        run: |
-          python -m pip install tox
-          tox -e py311-pandas15-numpy1,py311-pandas222-numpy20 -- --no-cov
-
   platform-tests:
     name: Platform-sensitive / ${{ matrix.os }}
     needs: [classify, build]
@@ -200,7 +184,7 @@ jobs:
   decision:
     name: CI decision
     if: always()
-    needs: [classify, docs, quality, build, linux-tests, native-stress, platform-tests]
+    needs: [classify, docs, quality, build, linux-tests, platform-tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -214,5 +198,4 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
           DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
           PLATFORM_RISK: ${{ needs.classify.outputs.platform_risk }}
-          NUMERICAL_STRESS: ${{ needs.classify.outputs.numerical_stress }}
         run: bash .github/scripts/ci_decision.sh

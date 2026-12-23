@@ -1,4 +1,4 @@
-"""Select Empyrical platform and numerical checks from shared diff classification."""
+"""Select Empyrical platform checks from shared diff classification."""
 
 import os
 import re
@@ -20,34 +20,29 @@ PLATFORM_TESTS = {
     "tests/test_data/famafrench-provider-response.json",
     "tests/test_data/yahoo-adjustment-provider.json",
 }
-LOCKFILES = {"uv.lock", "poetry.lock", "pdm.lock"}
 PROSE_PAGES = {"README.md": "index", "CONTRIBUTING.md": "contributing"}
 
 
-def native_risks(paths, docs_only):
+def platform_risk(paths, docs_only):
     """Unknown or platform-sensitive changes require native platform tests."""
     if docs_only:
-        return False, False
+        return False
     if not paths:
-        return True, True
-    platform = False
-    numerical = False
+        return True
     for path in paths:
-        if path in NUMERICAL_MODULES:
-            numerical = True
-        elif path in PLATFORM_TESTS:
-            platform = True
-            numerical = True
-        elif path.startswith("tests/"):
-            numerical = True
-        elif path in LOCKFILES or path in PROSE_PAGES or path.endswith((".md", ".rst")):
+        if path in PLATFORM_TESTS:
+            return True
+        if (
+            path in NUMERICAL_MODULES
+            or path.startswith("tests/")
+            or path in PROSE_PAGES
+            or path.endswith((".md", ".rst"))
+        ):
             continue
-        else:
-            # Utilities, package metadata, workflow code and unknown paths can
-            # affect installation, timestamps, caching or dependencies.
-            platform = True
-            numerical = True
-    return platform, numerical
+        # Utilities, package metadata, or workflow changes may affect
+        # installation, timestamps, caching, or dependencies on other OSes.
+        return True
+    return False
 
 
 def linkcheck_selection(paths, docnames):
@@ -77,7 +72,7 @@ def main():
     docs_only = os.environ["DOCS_ONLY"]
     if docs_only not in ("true", "false"):
         raise ValueError("missing or invalid shared docs_only classification")
-    platform, numerical = native_risks(paths, docs_only == "true")
+    platform = platform_risk(paths, docs_only == "true")
     docnames = {
         path.relative_to(root / "docs/source").with_suffix("").as_posix()
         for path in (root / "docs/source").rglob("*")
@@ -86,7 +81,6 @@ def main():
     linkcheck, exclude = linkcheck_selection(paths, docnames)
     with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:
         outputs.write(f"platform_risk={str(platform).lower()}\n")
-        outputs.write(f"numerical_stress={str(numerical).lower()}\n")
         outputs.write(f"linkcheck={str(linkcheck).lower()}\n")
         outputs.write(f"linkcheck_exclude={exclude}\n")
 

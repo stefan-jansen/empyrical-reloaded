@@ -32,7 +32,7 @@ jobs:
       - name: Install tox
         run: python -m pip install tox
       - name: Run historical dependency environments
-        run: tox -e "${{ matrix.envs }}" -- --no-cov
+        run: tox -e "${{ matrix.envs }}"
 
   built-wheel-tests:
     uses: ./.github/workflows/test_wheels.yml

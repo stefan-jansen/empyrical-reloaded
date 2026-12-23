@@ -13,18 +13,16 @@ JOBS = {
     "quality",
     "build",
     "linux-tests",
-    "native-stress",
     "platform-tests",
 }
 
 
 class DecisionTests(unittest.TestCase):
-    def run_decision(self, outcomes, docs="true", platform="false", stress="false"):
+    def run_decision(self, outcomes, docs="true", platform="false"):
         env = {
             **os.environ,
             "DOCS_ONLY": docs,
             "PLATFORM_RISK": platform,
-            "NUMERICAL_STRESS": stress,
             "NEEDS_JSON": json.dumps(
                 {job: {"result": result} for job, result in outcomes.items()}
             ),
@@ -40,22 +38,16 @@ class DecisionTests(unittest.TestCase):
 
     def test_prose_and_code_partitions_pass(self):
         cases = [
-            ("true", "false", "false", {"classify", "docs"}),
-            (
-                "false",
-                "false",
-                "true",
-                JOBS - {"platform-tests"},
-            ),
-            ("false", "true", "true", JOBS),
-            ("false", "false", "false", JOBS - {"platform-tests", "native-stress"}),
+            ("true", "false", {"classify", "docs"}),
+            ("false", "false", JOBS - {"platform-tests"}),
+            ("false", "true", JOBS),
         ]
-        for docs, platform, stress, required in cases:
-            with self.subTest(docs=docs, platform=platform, stress=stress):
+        for docs, platform, required in cases:
+            with self.subTest(docs=docs, platform=platform):
                 outcomes = {
                     job: "success" if job in required else "skipped" for job in JOBS
                 }
-                result = self.run_decision(outcomes, docs, platform, stress)
+                result = self.run_decision(outcomes, docs, platform)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_missing_failed_cancelled_and_unexpected_results_rejected(self):

@@ -3,7 +3,7 @@ name: Weekly compatibility
 on:
   workflow_dispatch:
   schedule:
-    - cron: "11 8 * * 2"
+    - cron: "41 8 * * 1"
 
 permissions:
   contents: read
