@@ -2,76 +2,217 @@ name: CI Tests
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 8 * * 6"
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  black-format:
-    name: Formatting Check
+  classify:
+    name: Classify change
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.shared.outputs.docs_only }}
+      platform_risk: ${{ steps.native.outputs.platform_risk }}
+      numerical_stress: ${{ steps.native.outputs.numerical_stress }}
+      linkcheck: ${{ steps.native.outputs.linkcheck }}
+      linkcheck_exclude: ${{ steps.native.outputs.linkcheck_exclude }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v7
+        with:
+          repository: ml4t/ecosystem
+          ref: SHARED_POLICY_REVISION
+          path: .ecosystem
+      - name: Classify actual diff
+        id: shared
+        run: python3 .ecosystem/scripts/ci_policy.py classify
+      - name: Select native risks and documentation pages
+        id: native
+        env:
+          DOCS_ONLY: ${{ steps.shared.outputs.docs_only }}
+        run: python3 .github/scripts/native_ci.py
+      - name: Test policy selection and fail-closed decision
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
+  docs:
+    name: Documentation
+    needs: classify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build Sphinx documentation with warnings as errors
+        run: |
+          python -m pip install -e ".[doc]"
+          sphinx-build -W --keep-going -b html docs/source docs/build/html
+      - name: Validate links in changed rendered pages
+        if: needs.classify.outputs.linkcheck == 'true'
+        env:
+          EXCLUDE_DOCUMENTS: ${{ needs.classify.outputs.linkcheck_exclude }}
+        run: |
+          args=()
+          if [[ -n "$EXCLUDE_DOCUMENTS" ]]; then
+            args+=(-D "linkcheck_exclude_documents=$EXCLUDE_DOCUMENTS")
+          fi
+          sphinx-build -W --keep-going -b linkcheck "${args[@]}" docs/source docs/build/linkcheck
+
+  quality:
+    name: Formatting and lint
+    needs: classify
+    if: needs.classify.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: psf/black@stable
-        with:
-          options: "--check --diff"
-          src: "./src ./tests"
-          version: "24.4.2"
+      - name: Check formatting and lint
+        run: |
+          python -m pip install black==24.4.2 flake8
+          python -m black --check --diff src tests .github/scripts/*.py
+          python -m flake8 .
 
-  flake8-lint:
-    name: Lint Check
+  build:
+    name: Build, metadata and dependency audit
+    needs: classify
+    if: needs.classify.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Build and verify distribution metadata
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+      - name: Install and audit declared runtime dependencies
+        run: |
+          python -m venv audit-env
+          audit-env/bin/python -m pip install --upgrade pip
+          audit-env/bin/python -m pip install dist/*.whl
+          audit-env/bin/python -m pip check
+          python -m pip install pip-audit
+          python -m pip_audit --path audit-env/lib/python3.12/site-packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-distributions
+          path: dist/*
 
-      - name: flake8 Lint
-        uses: py-actions/flake8@v2
-
-  tests:
+  linux-tests:
+    name: Linux tests / Python ${{ matrix.python-version }}
+    needs: [classify, build]
+    if: needs.classify.outputs.docs_only == 'false'
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
-    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, windows-latest, macos-latest ]
-        python-version: [ "3.11", "3.12", "3.13", "3.14", "3.15" ]
+        python-version: ["3.11", "3.15"]
     steps:
-      - name: Checkout empyrical
-        uses: actions/checkout@v7
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-
-      - name: Install empyrical
+      - uses: actions/download-artifact@v8
+        if: matrix.python-version == '3.11'
+        with:
+          name: ci-distributions
+          path: dist
+      - name: Install built wheel
+        if: matrix.python-version == '3.11'
         run: |
-          python -VV
-          python -m pip install --upgrade pip setuptools wheel
-          pip install tox tox-gh-actions
-          pip install -e ".[test]"
-
-      - name: Unittests with tox & pytest
-        run: tox
-
+          python -m pip install --upgrade pip
+          python -c "import glob, subprocess, sys; wheel, = glob.glob('dist/*.whl'); subprocess.check_call([sys.executable, '-m', 'pip', 'install', wheel + '[test]'])"
+          python -c "from pathlib import Path; import empyrical; assert Path('src/empyrical').resolve() not in Path(empyrical.__file__).resolve().parents"
+      - name: Test installed public package
+        if: matrix.python-version == '3.11'
+        run: python -m pytest -o pythonpath= tests
+      - name: Test source with coverage
+        if: matrix.python-version == '3.15'
+        run: |
+          python -m pip install -e ".[test]"
+          python -m pytest --cov=src --cov-report=xml --cov-report=term tests
       - name: Upload coverage data to Codecov
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: matrix.python-version == '3.15'
         uses: codecov/codecov-action@v7
         with:
           use_oidc: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           fail_ci_if_error: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           name: codecov-umbrella
           verbose: true
+
+  native-stress:
+    name: Numerical dependency stress
+    needs: classify
+    if: needs.classify.outputs.docs_only == 'false' && needs.classify.outputs.numerical_stress == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Test the oldest dependency pair and NumPy 2 transition
+        run: |
+          python -m pip install tox
+          tox -e py311-pandas15-numpy1,py311-pandas222-numpy20 -- --no-cov
+
+  platform-tests:
+    name: Platform-sensitive / ${{ matrix.os }}
+    needs: [classify, build]
+    if: needs.classify.outputs.docs_only == 'false' && needs.classify.outputs.platform_risk == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      - uses: actions/download-artifact@v8
+        with:
+          name: ci-distributions
+          path: dist
+      - name: Install built wheel
+        run: python -c "import glob, subprocess, sys; wheel, = glob.glob('dist/*.whl'); subprocess.check_call([sys.executable, '-m', 'pip', 'install', wheel + '[test]'])"
+      - name: Test installed public package
+        run: |
+          python -c "from pathlib import Path; import empyrical; assert Path('src/empyrical').resolve() not in Path(empyrical.__file__).resolve().parents"
+          python -m pytest -o pythonpath= tests
+
+  decision:
+    name: CI decision
+    if: always()
+    needs: [classify, docs, quality, build, linux-tests, native-stress, platform-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: ml4t/ecosystem
+          ref: SHARED_POLICY_REVISION
+          path: .ecosystem
+      - name: Require every applicable job
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
+          PLATFORM_RISK: ${{ needs.classify.outputs.platform_risk }}
+          NUMERICAL_STRESS: ${{ needs.classify.outputs.numerical_stress }}
+        run: bash .github/scripts/ci_decision.sh
