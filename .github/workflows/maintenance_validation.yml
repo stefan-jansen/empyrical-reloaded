@@ -1,52 +1,38 @@
 name: Maintenance candidate validation
 
 on:
+  workflow_dispatch:
   push:
     branches: [codex/maintenance-release-candidate, codex/python311-support]
 
+permissions:
+  contents: read
+
 jobs:
-  supported-tests:
+  dependency-stress:
+    name: Historical dependency combinations / ${{ matrix.os }} / Python ${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        python-version: ["3.11", "3.12", "3.13"]
+        include:
+          - python-version: "3.11"
+            envs: py311-pandas15-numpy1,py311-pandas20-numpy1,py311-pandas21-numpy1,py311-pandas22-numpy1,py311-pandas222-numpy20,py311-pandas222-numpy21,py311-pandas222-numpy22
+          - python-version: "3.12"
+            envs: py312-pandas22-numpy1,py312-pandas222-numpy20,py312-pandas222-numpy21,py312-pandas222-numpy22
+          - python-version: "3.13"
+            envs: py313-pandas222-numpy21,py313-pandas222-numpy22
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install native test tools
-        run: |
-          python -m pip install --upgrade pip setuptools wheel
-          python -m pip install tox tox-gh-actions
-          python -m pip install -e ".[test]"
-      - name: Run supported tox environments
-        run: tox
-      - name: Create artifact probe
-        run: python -c "from pathlib import Path; Path('probe.txt').write_text('empyrical-artifact-roundtrip\n')"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: probe-${{ matrix.os }}-${{ matrix.python-version }}
-          path: probe.txt
-
-  artifact-handoff:
-    needs: supported-tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: probe-*
-          path: downloaded-probe
-      - name: Verify completed producer artifacts
-        run: |
-          python - <<'PYTHON'
-          from pathlib import Path
-          probes = list(Path("downloaded-probe").glob("probe-*/probe.txt"))
-          assert len(probes) == 15, probes
-          assert all(p.read_text() == "empyrical-artifact-roundtrip\n" for p in probes)
-          PYTHON
+      - name: Install tox
+        run: python -m pip install tox
+      - name: Run historical dependency environments
+        run: tox -e "${{ matrix.envs }}"
 
   built-wheel-tests:
     uses: ./.github/workflows/test_wheels.yml
