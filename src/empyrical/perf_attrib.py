@@ -98,6 +98,9 @@ def perf_attrib(returns, positions, factor_returns, factor_loadings):
     # Make risk data match time range of returns
     start = returns.index[0]
     end = returns.index[-1]
+    # A label slice depends on date order when the index is not monotonic.
+    if not factor_returns.index.is_monotonic_increasing:
+        factor_returns = factor_returns.sort_index(kind="stable")
     factor_returns = factor_returns.loc[start:end]
     factor_loadings = factor_loadings.loc[start:end]
 
