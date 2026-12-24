@@ -27,15 +27,22 @@ or defaults in the owning issue, and document their compatibility impact.
 ## Verification
 
 Run the relevant native checks and report their results, including existing failures.
-The test entry point is `uv run --extra test pytest tests/`; the CI version matrix
-and tox configuration are defined in `pyproject.toml` and `.github/workflows/ci_tests.yml`.
-CI also checks flake8 and Black 24.4.2. Match those checks rather than introducing
-another formatter or test matrix in a focused fix.
+The test entry point is `uv run --extra test pytest tests/`. The PR and main
+workflow in `.github/workflows/ci_tests.yml` classifies the actual diff and requires
+a single CI decision. Prose-only changes build the Sphinx documentation and validate
+links on the changed rendered pages. Code changes test the oldest and newest
+supported Python versions on Linux, check flake8 and Black 24.4.2, build and audit
+the package, and run relevant platform-specific checks.
 
-For documentation changes, run `uv run --extra doc make -C docs html` and inspect
-the affected output. Preserve the existing README and Sphinx API documentation.
-A documentation-only change does not require an artificial numerical regression.
-Report missing dependency or runner evidence explicitly rather than claiming a pass.
+`.github/workflows/unit_tests.yml` runs the full declared Python and dependency
+matrix on Linux weekly, plus the newest Python on Windows and macOS.
+Before a release, run the maintenance candidate validation workflow. It tests
+the historical dependency combinations on every supported platform and calls
+the installed-wheel workflow for every supported Python/platform combination.
+
+For documentation changes, run `uv run --extra doc make -C docs html SPHINXOPTS="-W --keep-going"`
+and inspect the affected output. Preserve existing README and Sphinx API documentation.
+Report missing dependency or runner evidence explicitly.
 
 ## AI assistance and accountability
 
