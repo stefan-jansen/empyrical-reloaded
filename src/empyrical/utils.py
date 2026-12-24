@@ -14,7 +14,7 @@
 # limitations under the License.
 import errno
 import warnings
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps, partial
 from os import makedirs, environ
 from os.path import expanduser, join, getmtime, isdir
@@ -496,8 +496,8 @@ def default_returns_func(symbol, start=None, end=None):
         Earliest date to fetch data for.
         Defaults to earliest date available.
     end : date, optional
-        Latest date to fetch data for.
-        Defaults to latest date available.
+        Last date to include in the daily returns. Timestamps are converted
+        to UTC. Defaults to the previous business day.
 
     Returns
     -------
@@ -526,7 +526,11 @@ def default_returns_func(symbol, start=None, end=None):
         )
         rets = rets[start:end]
     else:
-        rets = get_symbol_returns_from_yahoo(symbol, start=start, end=end)
+        # Yahoo excludes the end date. Let the provider interpret the next
+        # calendar date in the exchange timezone, then enforce the report bound.
+        exclusive_end = end.date() + timedelta(days=1)
+        rets = get_symbol_returns_from_yahoo(symbol, start=start, end=exclusive_end)
+        rets = rets.loc[:end]
 
     return rets[symbol]
 
