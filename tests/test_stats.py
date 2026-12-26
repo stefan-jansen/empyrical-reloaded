@@ -53,6 +53,38 @@ def test_batting_average_aligns_strategy_and_benchmark_dates():
     assert np.isnan(result["down market"])
 
 
+def test_cum_returns_preserves_nullable_price_path_and_week():
+    """The missing first return leaves initial wealth intact for the whole week."""
+    dates = pd.date_range("2025-01-06", periods=4)
+    prices = pd.Series([100, 90, 108, 81], index=dates, dtype="Float64")
+    returns = prices.pct_change()
+    original = returns.copy(deep=True)
+
+    wealth = empyrical.cum_returns(returns, starting_value=100)
+    weekly = empyrical.aggregate_returns(returns, empyrical.WEEKLY)
+
+    assert isinstance(wealth, pd.Series)
+    pd.testing.assert_index_equal(wealth.index, dates)
+    np.testing.assert_allclose(wealth.to_numpy(dtype=float), [100, 90, 108, 81])
+    assert weekly.index.tolist() == [(2025, 2)]
+    assert weekly.iloc[0] == pytest.approx(-0.19)
+    pd.testing.assert_series_equal(returns, original)
+
+
+@pytest.mark.parametrize("dtype", ["Float32", "Float64"])
+def test_cum_returns_neutralizes_nullable_gaps_in_output_buffer(dtype):
+    """An interior gap holds the prior gain and later losses still compound."""
+    returns = pd.Series([0.25, pd.NA, -0.5], dtype=dtype)
+    original = returns.copy(deep=True)
+    out = np.empty(3)
+
+    result = empyrical.cum_returns(returns, out=out)
+
+    assert result is out
+    np.testing.assert_array_equal(out, [0.25, 0.25, -0.375])
+    pd.testing.assert_series_equal(returns, original)
+
+
 class BaseTestClass:
     def assert_indexes_match(self, result, expected):
         """

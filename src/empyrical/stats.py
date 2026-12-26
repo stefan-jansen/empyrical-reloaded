@@ -125,6 +125,8 @@ def cum_returns(returns, starting_value=0, out=None) -> ArrayLike:
     """
     Compute cumulative returns from simple returns.
 
+    A missing return leaves cumulative wealth at its previous value.
+
     Parameters
     ----------
     returns : pd.Series, np.ndarray, or pd.DataFrame
@@ -155,6 +157,9 @@ def cum_returns(returns, starting_value=0, out=None) -> ArrayLike:
         return returns.copy()
 
     nanmask = np.isnan(returns)
+    if isinstance(nanmask, pd.Series) and isinstance(nanmask.dtype, pd.BooleanDtype):
+        # np.isnan propagates pd.NA, which a boolean index would skip.
+        nanmask = nanmask.fillna(True)
     if np.any(nanmask):
         returns = returns.copy()
         returns[nanmask] = 0
