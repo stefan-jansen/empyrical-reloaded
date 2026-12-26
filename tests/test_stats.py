@@ -53,6 +53,83 @@ def test_batting_average_aligns_strategy_and_benchmark_dates():
     assert np.isnan(result["down market"])
 
 
+def test_cum_returns_preserves_nullable_price_path_and_week():
+    """The missing first return leaves initial wealth intact for the whole week."""
+    dates = pd.date_range("2025-01-06", periods=4)
+    prices = pd.Series([100, 90, 108, 81], index=dates, dtype="Float64")
+    returns = prices.pct_change()
+    original = returns.copy(deep=True)
+
+    wealth = empyrical.cum_returns(returns, starting_value=100)
+    weekly = empyrical.aggregate_returns(returns, empyrical.WEEKLY)
+
+    assert isinstance(wealth, pd.Series)
+    pd.testing.assert_index_equal(wealth.index, dates)
+    np.testing.assert_allclose(wealth.to_numpy(dtype=float), [100, 90, 108, 81])
+    assert weekly.index.tolist() == [(2025, 2)]
+    assert weekly.iloc[0] == pytest.approx(-0.19)
+    pd.testing.assert_series_equal(returns, original)
+
+
+@pytest.mark.parametrize("dtype", ["Float32", "Float64"])
+def test_cum_returns_neutralizes_nullable_gaps_in_output_buffer(dtype):
+    """An interior gap holds the prior gain and later losses still compound."""
+    returns = pd.Series([0.25, pd.NA, -0.5], dtype=dtype)
+    original = returns.copy(deep=True)
+    out = np.empty(3)
+
+    result = empyrical.cum_returns(returns, out=out)
+
+    assert result is out
+    np.testing.assert_array_equal(out, [0.25, 0.25, -0.375])
+    pd.testing.assert_series_equal(returns, original)
+
+
+@pytest.mark.parametrize("benchmark_dtype", ["Float32", "float64"])
+def test_cum_returns_preserves_each_nullable_price_column(benchmark_dtype):
+    """A missing first return in a DataFrame must not erase a strategy's wealth."""
+    dates = pd.date_range("2025-01-06", periods=4)
+    prices = pd.DataFrame(
+        {
+            "strategy": pd.Series([100, 90, 108, 81], index=dates, dtype="Float64"),
+            "benchmark": pd.Series(
+                [100, 125, 50, 75], index=dates, dtype=benchmark_dtype
+            ),
+        }
+    )
+    returns = prices.pct_change()
+    original = returns.copy(deep=True)
+
+    wealth = empyrical.cum_returns(returns, starting_value=100)
+    pd.testing.assert_index_equal(wealth.index, dates)
+    pd.testing.assert_index_equal(wealth.columns, prices.columns)
+    assert not wealth.isna().to_numpy().any()
+    np.testing.assert_allclose(
+        wealth.to_numpy(dtype=float), prices.to_numpy(dtype=float)
+    )
+
+    out = np.empty(prices.shape)
+    assert empyrical.cum_returns(returns, starting_value=100, out=out) is out
+    np.testing.assert_allclose(out, prices.to_numpy(dtype=float))
+    pd.testing.assert_frame_equal(returns, original)
+
+
+def test_max_drawdown_accepts_returns_from_nullable_price_columns():
+    """Nullable prices must still produce one maximum drawdown per strategy."""
+    prices = pd.DataFrame(
+        {
+            "strategy": pd.Series([100, 90, 108, 81], dtype="Float64"),
+            "benchmark": [100.0, 125.0, 50.0, 75.0],
+        }
+    )
+
+    actual = empyrical.max_drawdown(prices.pct_change())
+
+    pd.testing.assert_series_equal(
+        actual, pd.Series([-0.25, -0.6], index=prices.columns)
+    )
+
+
 class BaseTestClass:
     def assert_indexes_match(self, result, expected):
         """
