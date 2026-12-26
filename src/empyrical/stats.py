@@ -157,9 +157,9 @@ def cum_returns(returns, starting_value=0, out=None) -> ArrayLike:
         return returns.copy()
 
     nanmask = np.isnan(returns)
-    if isinstance(nanmask, pd.Series) and isinstance(nanmask.dtype, pd.BooleanDtype):
-        # np.isnan propagates pd.NA, which a boolean index would skip.
-        nanmask = nanmask.fillna(True)
+    if isinstance(nanmask, (pd.Series, pd.DataFrame)):
+        # Treat pd.NA propagated by isnan as missing in a plain Boolean mask.
+        nanmask = nanmask.to_numpy(dtype=bool, na_value=True)
     if np.any(nanmask):
         returns = returns.copy()
         returns[nanmask] = 0
@@ -303,10 +303,13 @@ def drawdown_series(returns, out=None):
             out = out.item()
         return out
 
-    returns_array = np.asanyarray(returns)
+    values = np.asanyarray(returns)
+    if values.dtype == object and isinstance(returns, (pd.Series, pd.DataFrame)):
+        # Preserve nullable pandas dtypes when conversion produces an object array.
+        values = returns
 
     out[0] = start = 100
-    cum_returns(returns_array, starting_value=start, out=out[1:])
+    cum_returns(values, starting_value=start, out=out[1:])
 
     max_return = np.fmax.accumulate(out, axis=0)
 
