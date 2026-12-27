@@ -2353,17 +2353,27 @@ def conditional_value_at_risk(returns, cutoff=0.05):
         returns with the NaNs removed.
     cutoff : float, optional
         Decimal representing the percentage cutoff for the bottom percentile of
-        returns. Defaults to 0.05.
+        returns. Defaults to 0.05. For a nonempty sample, the cutoff must be in
+        the interval [0, 1], as in :func:`value_at_risk`.
 
     Returns
     -------
     CVaR : float
         The CVaR value. NaN if ``returns`` is empty or contains only NaN.
     """
+    returns = np.asarray(returns, dtype=float)
+    if len(returns) == 0:
+        return np.nan
+    # A cutoff outside [0, 1] would make the partition index negative or
+    # out of bounds below: negative indexes wrap in np.partition, silently
+    # averaging almost the whole sample instead of the tail. Reject it the
+    # way value_at_risk does, including for an all-NaN sample. An empty
+    # sample returned NaN above without validating, also as value_at_risk.
+    if not 0 <= cutoff <= 1:
+        raise ValueError("cutoff must be in the interval [0, 1]")
     # Missing observations are excluded before the cutoff index is computed.
     # Counted in len() and sorted to the top by np.partition, they would
     # otherwise widen the averaged tail and pull CVaR towards zero.
-    returns = np.asarray(returns, dtype=float)
     returns = returns[~np.isnan(returns)]
     if len(returns) == 0:
         return np.nan
