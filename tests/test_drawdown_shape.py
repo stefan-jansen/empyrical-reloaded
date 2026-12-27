@@ -24,3 +24,16 @@ def test_drawdown_series_omits_anchor_with_ndarrays_and_output_buffers(
         assert np.shares_memory(result, buffer)
         np.testing.assert_allclose(buffer[0], 0.0)
         np.testing.assert_allclose(buffer[1:], expected, atol=1e-15)
+
+
+@pytest.mark.parametrize("dtype, loss", [(np.float16, -0.0002), (np.float32, -2e-8)])
+def test_small_losses_accumulate_in_drawdowns(dtype, loss):
+    returns = np.full(252, loss, dtype=dtype)
+    # The initial wealth is the peak throughout this decline.
+    expected = np.expm1(np.arange(1, 253) * np.log1p(float(returns[0])))
+
+    np.testing.assert_allclose(empyrical.stats.drawdown_series(returns), expected)
+    np.testing.assert_allclose(empyrical.max_drawdown(returns), expected[-1])
+    np.testing.assert_allclose(
+        empyrical.roll_max_drawdown(returns, window=21), expected[20]
+    )
