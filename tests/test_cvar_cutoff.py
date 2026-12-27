@@ -9,9 +9,6 @@ RETURNS = np.linspace(-0.05, 0.05, 21)
 
 @pytest.mark.parametrize("cutoff", [-1.0, -0.05, -0.01, 1.01, 2.0, np.nan])
 def test_conditional_value_at_risk_rejects_cutoff_outside_unit_interval(cutoff):
-    # value_at_risk raises for a cutoff outside [0, 1]; CVaR used to turn
-    # the same cutoff into a negative partition index, silently returning
-    # the mean of almost the whole sample (cutoff=-1) or NaN (cutoff=-0.05).
     with pytest.raises(ValueError, match="cutoff must be in the interval"):
         empyrical.conditional_value_at_risk(RETURNS, cutoff)
 
@@ -32,6 +29,25 @@ def test_conditional_value_at_risk_empty_input_is_nan(cutoff):
     )
 
 
-@pytest.mark.parametrize("cutoff", [0.0, 0.05, 0.5, 1.0])
-def test_conditional_value_at_risk_accepts_unit_interval_endpoints(cutoff):
-    assert np.isfinite(empyrical.conditional_value_at_risk(RETURNS, cutoff))
+@pytest.mark.parametrize(
+    "cutoff, expected", [(0.0, -0.25), (0.05, -0.25), (0.5, -0.1875), (1.0, 0.125 / 3)]
+)
+def test_conditional_value_at_risk_keeps_rank_based_tail(cutoff, expected):
+    returns = np.array([-0.125, 0.5, -0.25])
+    assert empyrical.conditional_value_at_risk(returns, cutoff) == expected
+
+
+@pytest.mark.parametrize("dtype", ["Float32", "Float64"])
+def test_conditional_value_at_risk_omits_nullable_pct_change_missing_value(dtype):
+    returns = pd.Series([128, 112, 168, 126], dtype=dtype).pct_change()
+
+    assert pd.isna(returns.iloc[0])
+    assert empyrical.conditional_value_at_risk(returns, cutoff=0.5) == -0.1875
+
+
+def test_conditional_value_at_risk_validates_cutoff_for_nullable_all_missing():
+    returns = pd.Series([128], dtype="Float64").pct_change()
+
+    assert np.isnan(empyrical.conditional_value_at_risk(returns, cutoff=0.5))
+    with pytest.raises(ValueError, match="cutoff must be in the interval"):
+        empyrical.conditional_value_at_risk(returns, cutoff=-0.01)
