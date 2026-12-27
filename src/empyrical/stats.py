@@ -2348,32 +2348,39 @@ def conditional_value_at_risk(returns, cutoff=0.05):
     Parameters
     ----------
     returns : pandas.Series or 1-D numpy.array
-        Non-cumulative daily returns. NaN values are omitted, including when
-        the size of the tail is chosen, so the result is the same as for the
-        returns with the NaNs removed.
+        Non-cumulative daily returns. Missing observations (NaN and pandas
+        nullable numeric missing values) are omitted before sizing the tail.
     cutoff : float, optional
         Decimal representing the percentage cutoff for the bottom percentile of
-        returns. Defaults to 0.05.
+        returns. Defaults to 0.05. For a nonempty sample, the cutoff must be in
+        the interval [0, 1], as in :func:`value_at_risk`.
 
     Returns
     -------
     CVaR : float
-        The CVaR value. NaN if ``returns`` is empty or contains only NaN.
+        The CVaR value. NaN if ``returns`` is empty or all observations are missing.
     """
-    # Missing observations are excluded before the cutoff index is computed.
-    # Counted in len() and sorted to the top by np.partition, they would
-    # otherwise widen the averaged tail and pull CVaR towards zero.
-    returns = np.asarray(returns, dtype=float)
-    returns = returns[~np.isnan(returns)]
-    if len(returns) == 0:
+    if isinstance(returns, pd.Series) and isinstance(
+        returns.dtype, pd.api.extensions.ExtensionDtype
+    ):
+        values = returns.to_numpy(dtype=float, na_value=np.nan)
+    else:
+        values = np.asarray(returns, dtype=float)
+    if len(values) == 0:
+        return np.nan
+    # Validate the cutoff for all nonempty samples, even if all values are missing.
+    if not 0 <= cutoff <= 1:
+        raise ValueError("cutoff must be in the interval [0, 1]")
+    observed = values[~np.isnan(values)]
+    if len(observed) == 0:
         return np.nan
 
     # PERF: Instead of using the 'value_at_risk' function to find the cutoff
     # value, which requires a call to numpy.percentile, determine the cutoff
     # index manually and partition out the lowest returns values. The value at
     # the cutoff index should be included in the partition.
-    cutoff_index = int((len(returns) - 1) * cutoff)
-    return np.mean(np.partition(returns, cutoff_index)[: cutoff_index + 1])
+    cutoff_index = int((len(observed) - 1) * cutoff)
+    return np.mean(np.partition(observed, cutoff_index)[: cutoff_index + 1])
 
 
 SIMPLE_STAT_FUNCS = [
