@@ -121,6 +121,25 @@ def simple_returns(prices):
     return out
 
 
+def _compounding_inputs(returns):
+    """Small returns can round away when adding one in their original dtype."""
+    narrow = (np.float16, np.float32, pd.Float32Dtype())
+    if isinstance(returns, pd.DataFrame):
+        wide = any(dtype in narrow for dtype in returns.dtypes)
+        if wide:
+            # Promote by position so duplicate labels and other dtypes survive.
+            def promote(column):
+                if column.dtype == pd.Float32Dtype():
+                    return column.astype("Float64")
+                if column.dtype in narrow:
+                    return column.astype(np.float64)
+                return column
+
+            returns = returns.apply(promote)
+        return returns, wide
+    return returns, getattr(returns, "dtype", None) in narrow
+
+
 def cum_returns(returns, starting_value=0, out=None) -> ArrayLike:
     """
     Compute cumulative returns from simple returns.
@@ -168,13 +187,19 @@ def cum_returns(returns, starting_value=0, out=None) -> ArrayLike:
     if allocated_output:
         out = np.empty_like(returns)
 
-    np.add(returns, 1, out=out)
-    out.cumprod(axis=0, out=out)
+    # For narrow inputs, round only when writing the final result.
+    returns, wide = _compounding_inputs(returns)
+    wealth = out
+    if wide and out.dtype in (np.float16, np.float32):
+        wealth = np.empty_like(out, dtype=np.float64)
+    dtype = np.float64 if wide and not isinstance(returns, pd.DataFrame) else None
+    np.add(returns, 1, out=wealth, dtype=dtype)
+    wealth.cumprod(axis=0, out=wealth)
 
     if starting_value == 0:
-        np.subtract(out, 1, out=out)
+        np.subtract(wealth, 1, out=out)
     else:
-        np.multiply(out, starting_value, out=out)
+        np.multiply(wealth, starting_value, out=out)
 
     if allocated_output:
         if returns.ndim == 1 and isinstance(returns, pd.Series):
@@ -192,6 +217,8 @@ def cum_returns(returns, starting_value=0, out=None) -> ArrayLike:
 def cum_returns_final(returns, starting_value=0):
     """
     Compute total returns from simple returns.
+
+    Missing observations leave terminal wealth unchanged.
 
     Parameters
     ----------
@@ -212,10 +239,18 @@ def cum_returns_final(returns, starting_value=0):
     if len(returns) == 0:
         return np.nan
 
+    returns, wide = _compounding_inputs(returns)
     if isinstance(returns, pd.DataFrame):
         result = (returns + 1).prod()
     else:
-        result = np.nanprod(returns + 1, axis=0)
+        gross = np.add(returns, 1, dtype=np.float64) if wide else returns + 1
+        if (
+            isinstance(gross, pd.Series)
+            and isinstance(gross.dtype, pd.api.extensions.ExtensionDtype)
+            and gross.hasnans
+        ):
+            gross = gross.to_numpy(na_value=np.nan)
+        result = np.nanprod(gross, axis=0)
 
     if starting_value == 0:
         result -= 1

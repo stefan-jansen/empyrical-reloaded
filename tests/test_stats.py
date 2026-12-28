@@ -53,6 +53,92 @@ def test_batting_average_aligns_strategy_and_benchmark_dates():
     assert np.isnan(result["down market"])
 
 
+@pytest.mark.parametrize("dtype, loss", [(np.float16, -0.0002), (np.float32, -2e-8)])
+def test_small_returns_compound_before_rounding(dtype, loss):
+    returns = np.full(252, loss, dtype=dtype)
+    # Use the stored loss, which differs from the decimal literal.
+    log_growth = np.log1p(float(returns[0]))
+    expected = np.expm1(np.arange(1, 253) * log_growth)
+
+    out = np.empty(len(returns))
+    assert empyrical.cum_returns(returns, out=out) is out
+    np.testing.assert_allclose(out, expected, rtol=1e-8)
+    path = empyrical.cum_returns(returns)
+    assert path.dtype == dtype
+    np.testing.assert_allclose(path, expected, rtol=np.finfo(dtype).eps)
+    np.testing.assert_allclose(empyrical.cum_returns_final(returns), expected[-1])
+    np.testing.assert_allclose(empyrical.annual_return(returns), expected[-1])
+    np.testing.assert_allclose(
+        empyrical.stats.roll_cagr(returns, window=21), expected[-1]
+    )
+
+
+def test_small_returns_with_gaps_and_labeled_columns():
+    dates = pd.date_range("2025-01-06", periods=3)
+    returns = pd.DataFrame(
+        {"loss": np.array([-2e-8, np.nan, -2e-8], dtype=np.float32), "gain": 0.25},
+        index=dates,
+    )
+    loss = float(returns["loss"].iloc[0])
+    expected = pd.DataFrame(
+        {"loss": [loss, loss, 2 * loss + loss**2], "gain": [0.25, 0.5625, 0.953125]},
+        index=dates,
+    )
+    # A missing period holds wealth steady without skipping the other column.
+    path = empyrical.cum_returns(returns)
+    pd.testing.assert_frame_equal(path, expected, rtol=1e-8, atol=0)
+    pd.testing.assert_series_equal(
+        empyrical.cum_returns_final(returns),
+        expected.iloc[-1].rename(None),
+        rtol=1e-8,
+        atol=0,
+    )
+    weekly = empyrical.aggregate_returns(returns["loss"], empyrical.WEEKLY)
+    np.testing.assert_allclose(weekly, [expected["loss"].iloc[-1]])
+
+
+def test_small_returns_with_integer_column_and_narrow_buffer():
+    # The integer column should not determine the precision of the loss column.
+    loss = -(2**-26)
+    returns = pd.DataFrame(
+        {"loss": np.array([loss, np.nan, loss], dtype=np.float32), "flat": 0}
+    )
+    final = 2 * loss + loss**2
+    out = np.empty(returns.shape, dtype=np.float32)
+    assert empyrical.cum_returns(returns, out=out) is out
+    np.testing.assert_allclose(out, [[loss, 0], [loss, 0], [final, 0]])
+    pd.testing.assert_series_equal(
+        empyrical.cum_returns_final(returns), pd.Series({"loss": final, "flat": 0.0})
+    )
+    annual = np.expm1(8 * np.log1p(loss) / 3)
+    np.testing.assert_allclose(
+        empyrical.annual_return(returns, annualization=4), [annual, 0]
+    )
+
+
+def test_small_returns_in_nullable_float_series():
+    loss = -(2**-26)
+    returns = pd.Series(
+        [loss, pd.NA, loss], dtype="Float32", index=["first", "gap", "last"]
+    )
+    expected = [loss, loss, 2 * loss + loss**2]
+    path = empyrical.cum_returns(returns)
+    assert path.index.equals(returns.index)
+    np.testing.assert_allclose(path.to_numpy(dtype=float), expected, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(
+        empyrical.cum_returns_final(returns), expected[-1], rtol=1e-8, atol=0
+    )
+
+
+@pytest.mark.parametrize("dtype", ["Float32", "Float64"])
+def test_terminal_growth_treats_nullable_pct_change_gap_as_neutral(dtype):
+    returns = pd.Series([128, 112, 126], dtype=dtype).pct_change()
+
+    assert pd.isna(returns.iloc[0])
+    assert empyrical.cum_returns_final(returns) == -0.015625
+    assert empyrical.cagr(returns, annualization=3) == -0.015625
+
+
 def test_cum_returns_preserves_nullable_price_path_and_week():
     """The missing first return leaves initial wealth intact for the whole week."""
     dates = pd.date_range("2025-01-06", periods=4)
