@@ -218,6 +218,8 @@ def cum_returns_final(returns, starting_value=0):
     """
     Compute total returns from simple returns.
 
+    Missing observations leave terminal wealth unchanged.
+
     Parameters
     ----------
     returns : pd.DataFrame, pd.Series, or np.ndarray
@@ -242,6 +244,12 @@ def cum_returns_final(returns, starting_value=0):
         result = (returns + 1).prod()
     else:
         gross = np.add(returns, 1, dtype=np.float64) if wide else returns + 1
+        if (
+            isinstance(gross, pd.Series)
+            and isinstance(gross.dtype, pd.api.extensions.ExtensionDtype)
+            and gross.hasnans
+        ):
+            gross = gross.to_numpy(na_value=np.nan)
         result = np.nanprod(gross, axis=0)
 
     if starting_value == 0:

@@ -117,14 +117,26 @@ def test_small_returns_with_integer_column_and_narrow_buffer():
 
 
 def test_small_returns_in_nullable_float_series():
-    # A finite pandas Float32 series has the same rounding boundary as float32.
     loss = -(2**-26)
-    returns = pd.Series([loss, loss], dtype="Float32", index=["first", "last"])
-    expected = [loss, 2 * loss + loss**2]
+    returns = pd.Series(
+        [loss, pd.NA, loss], dtype="Float32", index=["first", "gap", "last"]
+    )
+    expected = [loss, loss, 2 * loss + loss**2]
     path = empyrical.cum_returns(returns)
     assert path.index.equals(returns.index)
-    np.testing.assert_allclose(path.to_numpy(dtype=float), expected)
-    np.testing.assert_allclose(empyrical.cum_returns_final(returns), expected[-1])
+    np.testing.assert_allclose(path.to_numpy(dtype=float), expected, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(
+        empyrical.cum_returns_final(returns), expected[-1], rtol=1e-8, atol=0
+    )
+
+
+@pytest.mark.parametrize("dtype", ["Float32", "Float64"])
+def test_terminal_growth_treats_nullable_pct_change_gap_as_neutral(dtype):
+    returns = pd.Series([128, 112, 126], dtype=dtype).pct_change()
+
+    assert pd.isna(returns.iloc[0])
+    assert empyrical.cum_returns_final(returns) == -0.015625
+    assert empyrical.cagr(returns, annualization=3) == -0.015625
 
 
 def test_cum_returns_preserves_nullable_price_path_and_week():
