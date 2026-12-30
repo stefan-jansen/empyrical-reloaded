@@ -1749,6 +1749,7 @@ def capture(
     returns: pd.Series | pd.DataFrame | np.ndarray,
     factor_returns: pd.Series | pd.DataFrame | np.ndarray,
     period: str = DAILY,
+    annualization: int | None = None,
 ) -> float | np.floating | pd.Series | np.ndarray:
     """Compute capture ratio.
 
@@ -1761,6 +1762,8 @@ def capture(
         Noncumulative returns of the benchmark.
     period : str, optional
         Periodicity used for annualization. Defaults to daily.
+    annualization : int, optional
+        Number of return periods per year. Overrides ``period``.
 
     Returns
     -------
@@ -1786,13 +1789,13 @@ def capture(
             if not paired.all():
                 returns = returns[paired]
                 factor_returns = factor_returns[paired]
-    return _capture_ratio(returns, factor_returns, period)
+    return _capture_ratio(returns, factor_returns, period, annualization)
 
 
-def _capture_ratio(returns, factor_returns, period=DAILY):
-    return annual_return(returns, period=period) / annual_return(
-        factor_returns, period=period
-    )
+def _capture_ratio(returns, factor_returns, period=DAILY, annualization=None):
+    return annual_return(
+        returns, period=period, annualization=annualization
+    ) / annual_return(factor_returns, period=period, annualization=annualization)
 
 
 def beta_fragility_heuristic(returns, factor_returns):
@@ -2089,6 +2092,9 @@ def up_capture(returns, factor_returns, **kwargs):
             'weekly': 52
             'daily': 252
 
+    annualization : int, optional
+        Number of return periods per year. Overrides ``period``.
+
     Returns
     -------
     up_capture : float
@@ -2123,6 +2129,9 @@ def down_capture(returns, factor_returns, **kwargs):
             'weekly': 52
             'daily': 252
 
+    annualization : int, optional
+        Number of return periods per year. Overrides ``period``.
+
     Returns
     -------
     down_capture : float
@@ -2156,6 +2165,9 @@ def up_down_capture(returns, factor_returns, **kwargs):
             'monthly':12
             'weekly': 52
             'daily': 252
+
+    annualization : int, optional
+        Number of return periods per year. Overrides ``period``.
 
     Returns
     -------
