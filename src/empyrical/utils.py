@@ -718,7 +718,12 @@ def _create_binary_vectorized_roll_function(function):
 
 
 def _flatten(arr):
-    return arr if not isinstance(arr, pd.Series) else arr.values
+    if not isinstance(arr, pd.Series):
+        return arr
+    if isinstance(arr.dtype, pd.api.extensions.ExtensionDtype):
+        # Nullable and Arrow arrays have no strides to build windows from.
+        return arr.to_numpy(dtype=float, na_value=np.nan)
+    return arr.values
 
 
 def _aligned_series(*many_series):
